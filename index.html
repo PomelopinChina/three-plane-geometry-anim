@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三元一次线性方程组的几何意义——三平面相交动画</title>
+<style>
+  html,body{margin:0;padding:0;background:#0b1220;color:#e2e8f0;
+    font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;}
+  body{display:flex;justify-content:center;}
+  .wrap{width:min(960px,100%);padding:18px 14px 40px;box-sizing:border-box;}
+  h1{font-size:20px;font-weight:600;text-align:center;margin:6px 0 14px;color:#f1f5f9;letter-spacing:.5px;}
+  .tabs{display:flex;gap:8px;justify-content:center;margin-bottom:14px;flex-wrap:wrap;}
+  .tab{padding:7px 16px;border-radius:999px;border:1px solid #2b3a55;background:#131c30;
+    color:#9fb3d1;cursor:pointer;font-size:14px;transition:all .15s;}
+  .tab:hover{border-color:#3b82f6;color:#cfe0ff;}
+  .tab.on{background:#2563eb;border-color:#2563eb;color:#fff;}
+  .card{background:#101a2e;border:1px solid #22304a;border-radius:14px;padding:14px;}
+  .eqs{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:10px;}
+  .eq{display:flex;align-items:center;gap:8px;background:#0c1526;border:1px solid #1f2c44;
+    padding:6px 12px;border-radius:10px;font-size:14px;color:#dbe7ff;}
+  .chip{width:12px;height:12px;border-radius:3px;flex:none;}
+  canvas{width:100%;height:440px;display:block;border-radius:10px;background:#0a1020;
+    cursor:grab;touch-action:none;}
+  canvas:active{cursor:grabbing;}
+  .caption{min-height:22px;text-align:center;color:#93c5fd;font-size:14px;margin:10px 0 4px;}
+  .bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;align-items:center;margin:6px 0 2px;}
+  .bar button{padding:6px 14px;border-radius:8px;border:1px solid #2b3a55;background:#16233c;
+    color:#cfe0ff;cursor:pointer;font-size:13px;transition:all .15s;}
+  .bar button:hover{border-color:#3b82f6;background:#1b2c4d;}
+  .hint{color:#64748b;font-size:12px;margin-left:6px;}
+  .badge{margin:12px auto 0;text-align:center;font-size:14px;color:#fde68a;
+    border:1px dashed #b45309;background:rgba(251,191,36,.08);
+    padding:8px 16px;border-radius:10px;width:fit-content;max-width:100%;box-sizing:border-box;}
+  @media (max-width:640px){canvas{height:340px;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>三元一次线性方程组的几何意义</h1>
+  <div class="tabs" id="tabs"></div>
+  <div class="card">
+    <div class="eqs" id="eqs"></div>
+    <canvas id="cv"></canvas>
+    <div class="caption" id="cap"></div>
+    <div class="bar">
+      <button id="bPlay">暂停演示</button>
+      <button id="bZin">放大</button>
+      <button id="bZout">缩小</button>
+      <button id="bReset">重置视角</button>
+      <span class="hint">拖拽旋转 · 滚轮缩放</span>
+    </div>
+    <div class="badge" id="badge"></div>
+  </div>
+</div>
+<script>
+"use strict";
+/* ---------- 数据：三个案例 ---------- */
+var COLORS = ["#38bdf8", "#fbbf24", "#a78bfa"];
+var CASES = [
+  { hash:"case1", tab:"① 有无穷多解",
+    badge:"三个平面相交于同一条直线（红色），公共点无穷多 → 方程组有无穷多解",
+    planes:[ {n:[1,1,1], d:1,  eq:"x₁ + x₂ + x₃ = 1"},
+             {n:[1,2,-1],d:3,  eq:"x₁ + 2x₂ − x₃ = 3"},
+             {n:[5,8,-1],d:11, eq:"5x₁ + 8x₂ − x₃ = 11"} ],
+    half:2.3, focus:[-1,2,0],
+    extra:{ kind:"line", p:[-1,2,0], dir:[-3,2,1], len:2.1 } },
+  { hash:"case2", tab:"② 有唯一解",
+    badge:"三个平面交于唯一一点 (−1, 1, 1) → 方程组有唯一解",
+    planes:[ {n:[1,1,0], d:0, eq:"x₁ + x₂ = 0"},
+             {n:[1,0,1], d:0, eq:"x₁ + x₃ = 0"},
+             {n:[0,1,1], d:2, eq:"x₂ + x₃ = 2"} ],
+    half:1.9, focus:[-1,1,1],
+    extra:{ kind:"point", p:[-1,1,1] } },
+  { hash:"case3", tab:"③ 无解",
+    badge:"平面1 ∥ 平面3 且不重合，三平面没有公共交点 → 方程组无解",
+    planes:[ {n:[4,8,4], d:5, eq:"4x₁ + 8x₂ + 4x₃ = 5"},
+             {n:[5,6,7], d:5, eq:"5x₁ + 6x₂ + 7x₃ = 5"},
+             {n:[3,6,3], d:9, eq:"3x₁ + 6x₂ + 3x₃ = 9"} ],
+    half:2.3, focus:[0.625,0.3125,0],
+    extra:{ kind:"par2", len:2.0,
+      l1:{p:[0.625,0.3125,0], dir:[4,-1,-2]},
+      l2:{p:[-2,2.5,0],       dir:[4,-1,-2]} } }
+];
+
+/* ---------- 小工具 ---------- */
+function dot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+function cross(a,b){return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];}
+function norm(a){var l=Math.hypot(a[0],a[1],a[2]);return [a[0]/l,a[1]/l,a[2]/l];}
+function ss(u){return u*u*(3-2*u);}
+function lerp(a,b,u){return a+(b-a)*u;}
+
+/* ---------- 状态 ---------- */
+var cv = document.getElementById("cv");
+var ctx = cv.getContext("2d");
+var capEl = document.getElementById("cap");
+var badgeEl = document.getElementById("badge");
+var eqsEl = document.getElementById("eqs");
+var tabsEl = document.getElementById("tabs");
+var bPlay = document.getElementById("bPlay");
+
+var cur = 0;               // 当前案例
+var geom = null;           // 当前案例的平面几何（中心/基向量）
+var mode = "demo";         // demo | free
+var demoPaused = false;
+var t0 = performance.now();
+var free = { yaw:0.6, pitch:0.62, zoom:1 };
+var lastView = { yaw:0.6, pitch:0.62, zoom:1 };
+var W=0, H=0;
+
+function buildGeom(c){
+  geom = c.planes.map(function(pl){
+    var n = pl.n, f = c.focus;
+    var k = (dot(n,f)-pl.d)/dot(n,n);
+    var center = [f[0]-k*n[0], f[1]-k*n[1], f[2]-k*n[2]];
+    var nn = norm(n);
+    var i = 0;
+    if (Math.abs(nn[1]) < Math.abs(nn[0])) i = 1;
+    if (Math.abs(nn[2]) < Math.abs(nn[i])) i = 2;
+    var e = [0,0,0]; e[i] = 1;
+    var u = norm(cross(nn,e));
+    var v = cross(nn,u);
+    return { center:center, u:u, v:v };
+  });
+}
+
+function switchCase(idx){
+  cur = idx;
+  var c = CASES[idx];
+  buildGeom(c);
+  eqsEl.innerHTML = c.planes.map(function(pl,i){
+    return '<span class="eq"><span class="chip" style="background:'+COLORS[i]+
+           '"></span>平面'+(i+1)+'：'+pl.eq+'</span>';
+  }).join("");
+  badgeEl.textContent = c.badge;
+  Array.prototype.forEach.call(tabsEl.children, function(el,i){
+    el.classList.toggle("on", i===idx);
+  });
+  mode = "demo"; demoPaused = false; t0 = performance.now();
+  syncPlay();
+  if (history.replaceState) history.replaceState(null, "", "#"+c.hash);
+}
+
+function syncPlay(){
+  bPlay.textContent = (mode==="demo" && !demoPaused) ? "暂停演示" : "播放演示";
+}
+
+/* ---------- 交互 ---------- */
+CASES.forEach(function(c,i){
+  var b = document.createElement("button");
+  b.className = "tab"; b.textContent = c.tab;
+  b.addEventListener("click", function(){ switchCase(i); });
+  tabsEl.appendChild(b);
+});
+bPlay.addEventListener("click", function(){
+  if (mode === "demo") { demoPaused = !demoPaused; }
+  else { mode = "demo"; demoPaused = false; t0 = performance.now(); }
+  syncPlay();
+});
+function enterFree(){
+  if (mode === "demo") {
+    free.yaw = lastView.yaw; free.pitch = lastView.pitch; free.zoom = lastView.zoom;
+    mode = "free"; syncPlay();
+  }
+}
+document.getElementById("bZin").addEventListener("click", function(){
+  enterFree(); free.zoom = Math.min(6, free.zoom*1.25);
+});
+document.getElementById("bZout").addEventListener("click", function(){
+  enterFree(); free.zoom = Math.max(0.6, free.zoom*0.8);
+});
+document.getElementById("bReset").addEventListener("click", function(){
+  enterFree(); free.yaw = 0.6; free.pitch = 0.62; free.zoom = 1;
+});
+var dragging = false, px = 0, py = 0;
+cv.addEventListener("pointerdown", function(e){
+  dragging = true; px = e.clientX; py = e.clientY;
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener("pointermove", function(e){
+  if (!dragging) return;
+  enterFree();
+  free.yaw += (e.clientX-px)*0.005;
+  free.pitch = Math.min(1.45, Math.max(0.15, free.pitch+(e.clientY-py)*0.005));
+  px = e.clientX; py = e.clientY;
+});
+cv.addEventListener("pointerup", function(){ dragging = false; });
+cv.addEventListener("pointercancel", function(){ dragging = false; });
+cv.addEventListener("wheel", function(e){
+  e.preventDefault(); enterFree();
+  free.zoom = Math.min(6, Math.max(0.6, free.zoom*Math.exp(-e.deltaY*0.001)));
+}, { passive:false });
+
+/* ---------- 渲染 ---------- */
+function fit(){
+  var dpr = window.devicePixelRatio || 1;
+  var r = cv.getBoundingClientRect();
+  W = r.width; H = r.height;
+  cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+}
+window.addEventListener("resize", fit);
+
+function demoZoom(t){
+  if (t < 5)  return 1;
+  if (t < 8)  return lerp(1, 2.6, ss((t-5)/3));
+  if (t < 12) return 2.6;
+  return lerp(2.6, 1, ss((t-12)/4));
+}
+
+function frame(now){
+  var c = CASES[cur], ex = c.extra;
+  var yaw, pitch, zoom, capText;
+  if (mode === "demo" && !demoPaused) {
+    var tc = (now - t0)/1000;
+    var tm = tc % 16;
+    yaw = 0.6 + tc*0.45;
+    pitch = 0.62 + 0.10*Math.sin(tc*0.6);
+    zoom = demoZoom(tm);
+    capText = tm < 5  ? "自动旋转：观察三个平面的整体位置"
+            : tm < 8  ? "放大中：靠近相交区域验证"
+            : tm < 12 ? c.badge
+            : "拉回全景，继续旋转观察";
+  } else {
+    yaw = free.yaw; pitch = free.pitch; zoom = free.zoom;
+    capText = "自由视角：拖拽旋转，滚轮缩放";
+  }
+  lastView.yaw = yaw; lastView.pitch = pitch; lastView.zoom = zoom;
+
+  var cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+  var cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+  var base = Math.min(W,H)/7.2 * zoom;
+  var cx = W/2, cy = H/2, D = 14;
+  var f = c.focus;
+
+  function proj(p){
+    var rx = p[0]-f[0], ry = p[1]-f[1], rz = p[2]-f[2];
+    var x1 = rx*cosY - ry*sinY, y1 = rx*sinY + ry*cosY, z1 = rz;
+    var y2 = y1*cosP - z1*sinP, z2 = y1*sinP + z1*cosP;
+    var s = base * D/(D+y2);
+    return { x: cx + x1*s, y: cy - z2*s, d: y2 };
+  }
+
+  ctx.clearRect(0,0,W,H);
+
+  /* 坐标轴：虚线 */
+  var AX = [[1,0,0],[0,1,0],[0,0,1]], LB = ["x₁","x₂","x₃"];
+  ctx.save();
+  ctx.strokeStyle = "rgba(148,163,184,.7)";
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([6,5]);
+  for (var a = 0; a < 3; a++) {
+    var A = [-AX[a][0]*3.2, -AX[a][1]*3.2, -AX[a][2]*3.2];
+    var B = [ AX[a][0]*3.2,  AX[a][1]*3.2,  AX[a][2]*3.2];
+    var pa = proj(A), pb = proj(B);
+    ctx.beginPath(); ctx.moveTo(pa.x,pa.y); ctx.lineTo(pb.x,pb.y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "13px system-ui, sans-serif";
+    ctx.fillText(LB[a], pb.x+8, pb.y-6);
+    ctx.setLineDash([6,5]);
+  }
+  ctx.restore();
+
+  /* 三个平面：平行四边形，按深度排序（远→近） */
+  var items = geom.map(function(g,i){
+    return { i:i, g:g, d: proj(g.center).d };
+  }).sort(function(p,q){ return p.d - q.d; });
+  var h = c.half;
+  items.forEach(function(it){
+    var g = it.g, col = COLORS[it.i];
+    var pts = [
+      [g.center[0]+g.u[0]*h+g.v[0]*h, g.center[1]+g.u[1]*h+g.v[1]*h, g.center[2]+g.u[2]*h+g.v[2]*h],
+      [g.center[0]-g.u[0]*h+g.v[0]*h, g.center[1]-g.u[1]*h+g.v[1]*h, g.center[2]-g.u[2]*h+g.v[2]*h],
+      [g.center[0]-g.u[0]*h-g.v[0]*h, g.center[1]-g.u[1]*h-g.v[1]*h, g.center[2]-g.u[2]*h-g.v[2]*h],
+      [g.center[0]+g.u[0]*h-g.v[0]*h, g.center[1]+g.u[1]*h-g.v[1]*h, g.center[2]+g.u[2]*h-g.v[2]*h]
+    ].map(proj);
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x,pts[0].y);
+    for (var k=1;k<4;k++) ctx.lineTo(pts[k].x,pts[k].y);
+    ctx.closePath();
+    ctx.globalAlpha = 0.30; ctx.fillStyle = col; ctx.fill();
+    ctx.globalAlpha = 0.95; ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.globalAlpha = 1;
+  });
+
+  /* 相交特征高亮 */
+  function seg(p, dir, len){
+    var d = norm(dir);
+    var a = proj([p[0]-d[0]*len, p[1]-d[1]*len, p[2]-d[2]*len]);
+    var b = proj([p[0]+d[0]*len, p[1]+d[1]*len, p[2]+d[2]*len]);
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+  }
+  if (ex.kind === "line") {
+    ctx.save();
+    ctx.strokeStyle = "#f43f5e"; ctx.lineWidth = 3.5;
+    ctx.shadowColor = "#f43f5e"; ctx.shadowBlur = 12;
+    seg(ex.p, ex.dir, ex.len);
+    ctx.restore();
+  } else if (ex.kind === "point") {
+    var pp = proj(ex.p);
+    var r = 6 + 2*Math.sin(now/300);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(pp.x, pp.y, r, 0, Math.PI*2);
+    ctx.fillStyle = "#ffffff"; ctx.fill();
+    ctx.strokeStyle = "#f43f5e"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = "#fecaca";
+    ctx.font = "bold 14px system-ui, sans-serif";
+    ctx.fillText("(−1, 1, 1)", pp.x+12, pp.y-12);
+    ctx.restore();
+  } else if (ex.kind === "par2") {
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,.85)";
+    ctx.lineWidth = 2.2; ctx.setLineDash([9,6]);
+    seg(ex.l1.p, ex.l1.dir, ex.len);
+    seg(ex.l2.p, ex.l2.dir, ex.len);
+    ctx.restore();
+  }
+
+  if (capEl.textContent !== capText) capEl.textContent = capText;
+  requestAnimationFrame(frame);
+}
+
+/* ---------- 启动 ---------- */
+(function init(){
+  var h = location.hash.replace("#","");
+  var idx = 0;
+  for (var i=0;i<CASES.length;i++) if (CASES[i].hash === h) idx = i;
+  fit();
+  switchCase(idx);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
